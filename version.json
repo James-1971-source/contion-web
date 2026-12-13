@@ -1,7 +1,7 @@
 {
   "version": "3.3",
-  "build": "7f975ab4cc",
-  "date": "2026-12-10",
-  "summary": "기본 예시 사진 교체, 기간 한정 이용 코드 지원",
+  "build": "dfa25e9b66",
+  "date": "2026-12-13",
+  "summary": "AI 음성 한국어 목소리 24종, 내 목소리 섞기, 미리 듣기 추가",
   "download": "https://moaonlabs.com/services/contion/#install"
 }

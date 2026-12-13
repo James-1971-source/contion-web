@@ -585,6 +585,9 @@ button{transition:transform .08s,filter .08s,background .15s,box-shadow .15s}
 .u22-voice output{font-weight:600;color:#0f766e;margin-left:4px}
 .u22-voice #u22Status{color:#0f766e;font-weight:600;min-height:1.2em}
 
+.u22-voice .u22-row{margin:6px 0 4px;gap:6px}.u22-voice .u22-row button{width:100%}
+.u22-voice .u22-mix{border:1px dashed #99d5cf;border-radius:8px;padding:8px;margin:4px 0 8px;background:#f4fbfa}.u22-voice .u22-mix input[type=range]{width:100%}
+
 /* 콘티온 3.3.1: 이용 코드 확인 화면 */
 html.ct-gating body>*:not(#ctGate):not(script){visibility:hidden!important}
 html.ct-gating body{overflow:hidden}
@@ -6091,21 +6094,52 @@ renderPanel=function(...a){const r=panel30.apply(this,a);if(panel==='voice'||pan
 /* 콘티온 3.3: 자연스러운 AI 음성(Supertonic 3) — 브라우저 안에서 해설 원고를 나레이션 음성으로 만듭니다.
  * - 음성 모델: Supertone Supertonic 3 (OpenRAIL-M), 사용자가 동의했을 때만 Hugging Face에서 처음 한 번 내려받아 이 브라우저에 보관
  * - 실행: onnxruntime-web 1.20.1 (MIT, vendor/ort 동봉) · 별도 작업 스레드(Web Worker)에서 돌려 편집 화면이 멈추지 않음
- * - 원고·음성은 PC 밖으로 보내지 않습니다. 웹 버전·PC 설치 버전 모두 동작합니다. */
+ * - 원고·음성은 PC 밖으로 보내지 않습니다. 웹 버전·PC 설치 버전 모두 동작합니다.
+ * - 3.4: 목소리 늘리기 — 기본 10종의 목소리 특징값(style_ttl/style_dp)을 섞고 톤(음높이)을 조절해
+ *        한국어 목소리 14종을 더 제공하고, 사용자가 직접 섞어 '내 목소리'로 저장할 수 있습니다.
+ *        추가 다운로드·비용 없음(같은 Supertonic 3 모델 사용). */
 (()=>{'use strict';
 const $1=s=>document.querySelector(s);
 const MODEL_BASE='https://huggingface.co/Supertone/supertonic-3/resolve/main/';
 const CACHE='contion-voice-supertonic3';
 const CONSENT_KEY='contion-voice-consent';
-const VOICES=[['F1','여성 1 (밝고 또렷함)'],['F2','여성 2'],['F3','여성 3'],['F4','여성 4'],['F5','여성 5'],['M1','남성 1 (차분함, IT톡톡)'],['M2','남성 2'],['M3','남성 3'],['M4','남성 4'],['M5','남성 5']];
+const CUSTOM_KEY='contion-voice-custom';
+/* 기본 목소리: 괄호 안 톤은 같은 문장을 합성해 잰 평균 음높이 비교 결과(같은 성별 안에서 상대적) */
+const VOICES=[['F1','여성 1 (밝고 또렷함)'],['F2','여성 2 (높은 톤)'],['F3','여성 3 (낮은 톤)'],['F4','여성 4 (중간 톤)'],['F5','여성 5 (낮은 톤)'],['M1','남성 1 (차분함, IT톡톡)'],['M2','남성 2 (낮은 톤)'],['M3','남성 3 (낮은 톤)'],['M4','남성 4 (중간 톤)'],['M5','남성 5 (가장 낮은 톤)']];
+const BASE_NAME=Object.fromEntries(VOICES.map(([id,l])=>[id,l.split(' (')[0]]));
+/* 섞은 목소리 14종: [아이디, 이름, [[기본목소리, 비율]...], 톤 배율] */
+const PRESETS=[
+ ['X01','여성 A · 높고 밝은 톤 (여성1+여성2)',[['F1',.5],['F2',.5]],1],
+ ['X02','여성 B · 또렷한 중간 톤 (여성1+여성4)',[['F1',.6],['F4',.4]],1],
+ ['X03','여성 C · 낮고 차분한 톤 (여성3+여성5)',[['F3',.5],['F5',.5]],1],
+ ['X04','여성 D · 중간 톤 (여성2+여성4)',[['F2',.5],['F4',.5]],1],
+ ['X05','여성 E · 중간 톤 (여성1+여성3)',[['F1',.5],['F3',.5]],1],
+ ['X06','여성 F · 낮은 톤 (여성4+여성5)',[['F4',.5],['F5',.5]],1],
+ ['X07','여성 G · 한층 낮은 톤 (여성3, 톤 -5%)',[['F3',1]],.95],
+ ['X08','남성 A · 중간 톤 (남성2+남성4)',[['M2',.5],['M4',.5]],1],
+ ['X09','남성 B · 차분한 중간 톤 (남성1+남성3)',[['M1',.5],['M3',.5]],1],
+ ['X10','남성 C · 아주 낮은 톤 (남성5+남성2)',[['M5',.6],['M2',.4]],1],
+ ['X11','남성 D · 조금 높은 톤 (남성1+남성4)',[['M1',.5],['M4',.5]],1],
+ ['X12','남성 E · 낮은 톤 (남성3+남성5)',[['M3',.5],['M5',.5]],1],
+ ['X13','남성 F · 조금 밝은 톤 (남성4, 톤 +5%)',[['M4',1]],1.05],
+ ['X14','혼합 · 여성4+남성1 (중간 성별감)',[['F4',.5],['M1',.5]],1]];
 const QUALITY=[[5,'빠름'],[8,'보통 (추천)'],[12,'고품질 (느림)']];
+const SAMPLE='안녕하세요. 콘티온으로 만든 영상 해설입니다. 이 목소리로 읽어 드릴게요.';
 const busy=()=>playing||exporting;
 const pref=()=>{try{return JSON.parse(localStorage.getItem('contion-voice-pref')||'{}')}catch{return {}}};
 const setPref=p=>{try{localStorage.setItem('contion-voice-pref',JSON.stringify({...pref(),...p}))}catch{}};
+const customs=()=>{try{const a=JSON.parse(localStorage.getItem(CUSTOM_KEY)||'[]');return Array.isArray(a)?a.filter(v=>v&&v.id&&Array.isArray(v.parts)):[]}catch{return []}};
+const setCustoms=a=>{try{localStorage.setItem(CUSTOM_KEY,JSON.stringify(a))}catch{}};
+/* 목소리 아이디 → {id,label,short,parts,pitch} */
+function resolveVoice(id){id=id||'F1';const b=VOICES.find(v=>v[0]===id);if(b)return {id,label:b[1],short:BASE_NAME[id],parts:[[id,1]],pitch:1};
+ const p=PRESETS.find(v=>v[0]===id);if(p)return {id,label:p[1],short:p[1].split(' (')[0],parts:p[2],pitch:p[3]};
+ const c=customs().find(v=>v.id===id);if(c)return {id,label:'내 목소리 · '+c.name,short:'내 목소리 · '+c.name,parts:c.parts,pitch:c.pitch||1};
+ return resolveVoice('F1')}
+const specOf=v=>({parts:v.parts.map(([id,w])=>[id,Number(w)]),pitch:Number(v.pitch)||1});
 
 /* ===== 작업 스레드 ===== */
 function workerMain(){
- let ort=null,S=null,cfg=null,idx=null;const styles={};
+ let ort=null,S=null,cfg=null,idx=null;const styles={},raws={};
  const post=(m)=>postMessage(m);
  async function cached(url,label,cacheName){const c=await caches.open(cacheName);let r=await c.match(url);if(r)return r;
   const f=await fetch(url);if(!f.ok)throw Error('download '+f.status+' '+label);
@@ -6120,8 +6154,15 @@ function workerMain(){
   S={};for(const [k,n] of [['dp','duration_predictor'],['te','text_encoder'],['ve','vector_estimator'],['vo','vocoder']]){
    const buf=await (await cached(base+'onnx/'+n+'.onnx',n,cacheName)).arrayBuffer();post({type:'stage',text:'음성 엔진 준비 중… ('+n+')'});
    S[k]=await ort.InferenceSession.create(buf,{executionProviders:['wasm'],graphOptimizationLevel:'basic'})}}
- async function style(base,id,cacheName){if(styles[id])return styles[id];const j=await (await cached(base+'voice_styles/'+id+'.json','목소리 '+id,cacheName)).json();
-  const t=j.style_ttl,d=j.style_dp;styles[id]={ttl:new ort.Tensor('float32',Float32Array.from(t.data.flat(Infinity)),t.dims),dp:new ort.Tensor('float32',Float32Array.from(d.data.flat(Infinity)),d.dims)};return styles[id]}
+ async function raw(base,id,cacheName){if(!/^[FM][1-5]$/.test(id))throw Error('알 수 없는 목소리 '+id);if(raws[id])return raws[id];const j=await (await cached(base+'voice_styles/'+id+'.json','목소리 '+id,cacheName)).json();
+  const t=j.style_ttl,d=j.style_dp;raws[id]={ttl:Float32Array.from(t.data.flat(Infinity)),td:t.dims,dp:Float32Array.from(d.data.flat(Infinity)),dd:d.dims};return raws[id]}
+ /* 기본 목소리 여러 개의 특징값을 비율대로 섞음(1개면 그대로) */
+ async function style(base,spec,cacheName){const parts=(typeof spec==='string'?[[spec,1]]:spec.parts).filter(p=>p[1]>0);const key=JSON.stringify(parts);if(styles[key])return styles[key];
+  const sum=parts.reduce((a,p)=>a+p[1],0)||1;let ttl=null,dp=null,td,dd;
+  for(const [id,w] of parts){const s=await raw(base,id,cacheName);td=s.td;dd=s.dd;if(!ttl){ttl=new Float32Array(s.ttl.length);dp=new Float32Array(s.dp.length)}const k=w/sum;for(let i=0;i<ttl.length;i++)ttl[i]+=s.ttl[i]*k;for(let i=0;i<dp.length;i++)dp[i]+=s.dp[i]*k}
+  styles[key]={ttl:new ort.Tensor('float32',ttl,td),dp:new ort.Tensor('float32',dp,dd)};return styles[key]}
+ /* 톤 조절: 말 빠르기를 미리 보정해 합성한 뒤 다시 표본화 → 길이는 그대로, 음높이만 k배 */
+ function retune(w,k){if(!k||Math.abs(k-1)<1e-3)return w;const n=Math.floor(w.length/k);const o=new Float32Array(n);for(let i=0;i<n;i++){const x=i*k,a=Math.floor(x),f=x-a;o[i]=(w[a]||0)*(1-f)+(w[a+1]||0)*f}return o}
  function prep(text,lang){text=text.normalize('NFKD');text=text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F1E6}-\u{1F1FF}]+/gu,'');
   const rep={'–':'-','‑':'-','—':'-','_':' ','\u201C':'"','\u201D':'"','\u2018':"'",'\u2019':"'",'´':"'",'`':"'",'[':' ',']':' ','|':' ','/':' ','#':' ','→':' ','←':' '};for(const [k,v] of Object.entries(rep))text=text.split(k).join(v);
   text=text.replace(/[♥☆♡©\\]/g,'').split('@').join(' at ');text=text.replace(/ ([,.!?;:'])/g,'$1').replace(/\s+/g,' ').trim();
@@ -6139,8 +6180,8 @@ function workerMain(){
   const vo=await S.vo.run({latent:new ort.Tensor('float32',xt,[1,dim,T])});const w=vo.wav_tts.data;return w.slice(0,Math.min(w.length,Math.floor(dur*sr)))}
  onmessage=async(ev)=>{const m=ev.data;try{
   if(m.type==='init'){await init(m.base,m.ortBase,m.cache,m.ep);post({type:'ready',sr:cfg.ae.sample_rate,threads:ort.env.wasm.numThreads});return}
-  if(m.type==='synth'){await init(m.base,m.ortBase,m.cache,m.ep);const st=await style(m.base,m.voice,m.cache);const parts=chunks(m.text,m.lang==='ko'?120:300);const sr=cfg.ae.sample_rate;const gap=new Float32Array(Math.floor(sr*.25));const out=[];
-   for(let i=0;i<parts.length;i++){post({type:'stage',text:'음성 만드는 중… '+(i+1)+'/'+parts.length+' 문장'});const w=await infer(parts[i],m.lang,st,m.steps,m.speed);if(out.length)out.push(gap);out.push(w)}
+  if(m.type==='synth'){await init(m.base,m.ortBase,m.cache,m.ep);const st=await style(m.base,m.voice,m.cache);const pitch=Math.min(1.15,Math.max(.85,Number(m.voice&&m.voice.pitch)||1));const parts=chunks(m.text,m.lang==='ko'?120:300);const sr=cfg.ae.sample_rate;const gap=new Float32Array(Math.floor(sr*.25));const out=[];
+   for(let i=0;i<parts.length;i++){post({type:'stage',text:(m.preview?'미리 듣기 만드는 중…':'음성 만드는 중… '+(i+1)+'/'+parts.length+' 문장')});const w=retune(await infer(parts[i],m.lang,st,m.steps,m.speed/pitch),pitch);if(out.length)out.push(gap);out.push(w)}
    let n=0;for(const a of out)n+=a.length;const all=new Float32Array(n);let o=0;for(const a of out){all.set(a,o);o+=a.length}
    post({type:'done',id:m.id,sr,wav:all},[all.buffer]);return}
  }catch(e){post({type:'error',id:m.id,message:String(e&&e.message||e)})}};
@@ -6157,31 +6198,65 @@ function askConsent(){return new Promise(res=>{modal('<h2>자연스러운 AI 음
 
 /* ===== 합성 → 장면에 넣기 ===== */
 function finishWav(w,sr){let a=0,b=w.length;while(a<b&&Math.abs(w[a])<.012)a++;while(b>a&&Math.abs(w[b-1])<.012)b--;const pad=Math.floor(sr*.05);const cut=w.slice(Math.max(0,a-pad),Math.min(w.length,b+pad));let peak=0;for(const v of cut)peak=Math.max(peak,Math.abs(v));const k=peak>0?.89/peak:1;for(let i=0;i<cut.length;i++)cut[i]*=k;return cut}
-let running=false,status='';
+let running=false,status='',previewAudio=null;
 function setStatus(t){status=t;const el=$1('#u22Status');if(el)el.textContent=t}
 async function ensure(){if(!consented()&&!(await modelCached())){if(!(await askConsent()))return false}return true}
-async function synth(text){const p=pref();const msg=await call({type:'synth',text,lang:'ko',voice:p.voice||'F1',speed:p.speed||1.15,steps:p.steps||8},m=>{if(m.type==='dl')setStatus('음성 모델 내려받는 중 ('+m.label+') '+(m.got/1048576).toFixed(0)+(m.total?' / '+(m.total/1048576).toFixed(0):'')+' MB · 처음 한 번만');else if(m.type==='stage')setStatus(m.text);else if(m.type==='step')setStatus(status.replace(/ · \d+\/\d+단계$/,'')+' · '+m.step+'/'+m.steps+'단계')});
- const w=finishWav(msg.wav,msg.sr);const ch=[w];const blob=new Blob([wavFromSamples(ch,msg.sr)],{type:'audio/wav'});const src=await readData(blob);const buf=await decode(src);return {src,duration:buf.duration}}
-async function voiceScene(i,label){const s=project.scenes[i];const text=String(s.script||'').trim();if(!text)return false;const r=await synth(text);const v=VOICES.find(x=>x[0]===(pref().voice||'F1'));checkpoint();s.voice={name:'AI 음성 · '+(v?v[1].split(' (')[0]:'')+' (Supertonic)',src:r.src,duration:r.duration};delete s.voiceEdit;s.duration=Math.max(s.duration,Math.ceil((r.duration+.3)*10)/10);return true}
+const onProgress=m=>{if(m.type==='dl')setStatus('음성 모델 내려받는 중 ('+m.label+') '+(m.got/1048576).toFixed(0)+(m.total?' / '+(m.total/1048576).toFixed(0):'')+' MB · 처음 한 번만');else if(m.type==='stage')setStatus(m.text);else if(m.type==='step')setStatus(status.replace(/ · \d+\/\d+단계$/,'')+' · '+m.step+'/'+m.steps+'단계')};
+async function synthRaw(text,v,opt={}){const p=pref();const msg=await call({type:'synth',text,lang:'ko',voice:specOf(v),speed:opt.speed||p.speed||1.15,steps:opt.steps||p.steps||8,preview:!!opt.preview},onProgress);return {w:finishWav(msg.wav,msg.sr),sr:msg.sr}}
+async function synth(text,voiceId){const v=resolveVoice(voiceId||pref().voice);const r=await synthRaw(text,v);const blob=new Blob([wavFromSamples([r.w],r.sr)],{type:'audio/wav'});const src=await readData(blob);const buf=await decode(src);return {src,duration:buf.duration,voice:v}}
+async function voiceScene(i,label){const s=project.scenes[i];const text=String(s.script||'').trim();if(!text)return false;const r=await synth(text);checkpoint();s.voice={name:'AI 음성 · '+r.voice.short+' (Supertonic)',src:r.src,duration:r.duration};delete s.voiceEdit;s.duration=Math.max(s.duration,Math.ceil((r.duration+.3)*10)/10);return true}
+function failMsg(e){const m=String(e.message||e);return /Failed to fetch|NetworkError|download/.test(m)?'음성 모델을 받지 못했습니다. 인터넷 연결을 확인하세요.':/memory|allocation|RangeError/i.test(m)?'메모리가 부족합니다. 다른 탭·프로그램을 닫고 다시 시도하세요.':'AI 음성 만들기 실패: '+m.slice(0,140)}
 async function run(all){if(running||busy())return;if(!(await ensure()))return;running=true;renderPanel();const t0=performance.now();let n=0;
  try{if(all){const idxs=project.scenes.map((s,i)=>String(s.script||'').trim()?i:-1).filter(i=>i>=0);if(!idxs.length)throw Error('해설 원고가 있는 장면이 없습니다.');for(const [k,i] of idxs.entries()){setStatus((k+1)+'/'+idxs.length+' 장면 준비 중…');if(await voiceScene(i))n++}}else{if(!String(scene().script||'').trim())throw Error('해설 원고를 먼저 쓰세요.');if(await voiceScene(selectedScene))n++}
   refresh();queueAutosave();toast(n+'개 장면에 AI 음성을 넣었습니다 ('+((performance.now()-t0)/1000).toFixed(0)+'초). 영상 출력에도 포함됩니다.')}
- catch(e){const m=String(e.message||e);toast(/Failed to fetch|NetworkError|download/.test(m)?'음성 모델을 받지 못했습니다. 인터넷 연결을 확인하세요.':/memory|allocation|RangeError/i.test(m)?'메모리가 부족합니다. 다른 탭·프로그램을 닫고 다시 시도하세요.':'AI 음성 만들기 실패: '+m.slice(0,140))}
+ catch(e){toast(failMsg(e))}
  finally{running=false;status='';renderPanel()}}
+/* 미리 듣기: 짧은 문장을 빠른 품질로 만들어 들려줌(영상에는 들어가지 않음). 같은 목소리는 다시 만들지 않음 */
+const previewCache=new Map();
+async function preview(v){if(running||busy())return;if(!(await ensure()))return;
+ const key=JSON.stringify(specOf(v))+'|'+(pref().speed||1.15);try{previewAudio?.pause()}catch{}
+ try{let url=previewCache.get(key);if(!url){running=true;renderPanel();const text=String(scene()?.script||'').trim().split(/(?<=[.!?。])\s+/)[0]||SAMPLE;const r=await synthRaw(text.length>60?SAMPLE:text,v,{steps:5,preview:true});url=URL.createObjectURL(new Blob([wavFromSamples([r.w],r.sr)],{type:'audio/wav'}));previewCache.set(key,url)}
+  previewAudio=new Audio(url);previewAudio.play().catch(()=>{});setStatus('미리 듣는 중: '+v.short+' (영상에는 들어가지 않습니다)')}
+ catch(e){toast(failMsg(e))}
+ finally{if(running){running=false;const keep=status;renderPanel();setStatus(keep)}}}
 
 /* ===== 패널 ===== */
-function card(){const p=pref();const d=document.createElement('div');d.className='card u22-voice';
+const opt=(id,l,sel)=>'<option value="'+esc(id)+'"'+(sel===id?' selected':'')+'>'+esc(l)+'</option>';
+function voiceSelect(sel,k,withCustom){const cs=customs();return '<select class="full" data-k="'+k+'">'+'<optgroup label="기본 목소리 (10)">'+VOICES.map(([id,l])=>opt(id,withCustom?l:l.replace(/ \(차분함, IT톡톡\)| \(밝고 또렷함\)/,'').replace(/ \((.+) 톤\)/,' · $1'),sel)).join('')+'</optgroup>'+(withCustom?'<optgroup label="섞은 목소리 (14)">'+PRESETS.map(([id,l])=>opt(id,l,sel)).join('')+'</optgroup>'+(cs.length?'<optgroup label="내가 만든 목소리 ('+cs.length+')">'+cs.map(c=>opt(c.id,'내 목소리 · '+c.name,sel)).join('')+'</optgroup>':''):'')+'</select>'}
+let mixOpen=false;
+function card(){const p=pref();const cur=resolveVoice(p.voice);const d=document.createElement('div');d.className='card u22-voice';const isCustom=/^U/.test(cur.id);const mix=p.mix||{a:'F1',b:'F3',ratio:50,tone:0};
  d.innerHTML='<strong>자연스러운 AI 음성 <span class="badge">무료 · 내 PC에서 합성</span></strong><p class="hint">위 해설 원고를 사람 같은 목소리로 읽어 이 장면의 나레이션으로 넣습니다. 처음 한 번 음성 모델(약 380MB)을 내려받고, 그다음부터는 인터넷 없이도 됩니다. 한 문장에 20~40초쯤 걸립니다.</p>'+
- '<label>목소리</label><select class="full" data-k="voice">'+VOICES.map(([id,l])=>'<option value="'+id+'"'+((p.voice||'F1')===id?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
+ '<label>목소리 <span class="badge">한국어 '+(VOICES.length+PRESETS.length+customs().length)+'종</span></label>'+voiceSelect(cur.id,'voice',true)+
+ '<div class="grid2 u22-row"><button type="button" data-go="preview"'+(running?' disabled':'')+'>▷ 미리 듣기</button>'+(isCustom?'<button type="button" data-go="del">이 목소리 지우기</button>':'<button type="button" data-go="mix">'+(mixOpen?'섞기 닫기':'＋ 목소리 섞기')+'</button>')+'</div>'+
+ (mixOpen&&!isCustom?'<div class="u22-mix"><p class="hint">기본 목소리 두 개를 원하는 비율로 섞고 톤을 조절해 새 목소리를 만듭니다. 추가 다운로드·비용은 없습니다.</p>'+
+  '<div class="grid2"><div><label>목소리 A</label>'+voiceSelect(mix.a,'mixA',false)+'</div><div><label>목소리 B</label>'+voiceSelect(mix.b,'mixB',false)+'</div></div>'+
+  '<label>섞는 비율 <output data-o="ratio">A '+mix.ratio+'% · B '+(100-mix.ratio)+'%</output></label><input type="range" data-k="ratio" min="0" max="100" step="5" value="'+mix.ratio+'">'+
+  '<label>톤(음높이) <output data-o="tone">'+(mix.tone>0?'+':'')+mix.tone+'%</output></label><input type="range" data-k="tone" min="-8" max="8" step="1" value="'+mix.tone+'">'+
+  '<label>이름</label><input type="text" class="full" data-k="mixName" maxlength="20" placeholder="예: 안내용 차분한 목소리" value="'+esc(mix.name||'')+'">'+
+  '<div class="grid2 u22-row"><button type="button" data-go="mixPreview"'+(running?' disabled':'')+'>▷ 듣기</button><button type="button" class="primary" data-go="mixSave">목소리 저장</button></div></div>':'')+
  '<div class="grid2"><div><label>말 빠르기 <output>'+(p.speed||1.15).toFixed(2)+'배</output></label><input type="range" data-k="speed" min="0.8" max="1.5" step="0.05" value="'+(p.speed||1.15)+'"></div><div><label>품질</label><select data-k="steps">'+QUALITY.map(([v,l])=>'<option value="'+v+'"'+((p.steps||8)===v?' selected':'')+'>'+l+'</option>').join('')+'</select></div></div>'+
- '<button type="button" class="primary full" data-go="one"'+(running?' disabled':'')+'>'+(running?'만드는 중…':'이 장면 AI 음성 만들기')+'</button><button type="button" class="full" data-go="all"'+(running?' disabled':'')+'>원고가 있는 모든 장면 한 번에 만들기</button><p class="hint" id="u22Status">'+esc(status||'')+'</p>'+(self.crossOriginIsolated?'':'<p class="hint">지금은 느린 방식으로 합성합니다. 페이지를 한 번 새로고침하면 약 4배 빨라집니다.</p>')+'<p class="hint">Supertone Supertonic 3 (OpenRAIL-M). 사칭·속이기 용도 금지. 영상에는 AI 음성임을 밝혀 주세요.</p>';
- d.querySelector('[data-k="voice"]').onchange=e=>setPref({voice:e.target.value});
- d.querySelector('[data-k="steps"]').onchange=e=>setPref({steps:Number(e.target.value)});
- const sp=d.querySelector('[data-k="speed"]');sp.oninput=()=>{sp.previousElementSibling.querySelector('output').textContent=Number(sp.value).toFixed(2)+'배'};sp.onchange=()=>setPref({speed:Number(sp.value)});
- d.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>run(b.dataset.go==='all'));return d}
+ '<button type="button" class="primary full" data-go="one"'+(running?' disabled':'')+'>'+(running?'만드는 중…':'이 장면 AI 음성 만들기')+'</button><button type="button" class="full" data-go="all"'+(running?' disabled':'')+'>원고가 있는 모든 장면 한 번에 만들기</button><p class="hint" id="u22Status">'+esc(status||'')+'</p>'+(self.crossOriginIsolated?'':'<p class="hint">지금은 느린 방식으로 합성합니다. 페이지를 한 번 새로고침하면 약 4배 빨라집니다.</p>')+'<p class="hint">Supertone Supertonic 3 (OpenRAIL-M). 섞은 목소리도 같은 모델로 만든 AI 음성입니다. 실제 사람 목소리 흉내·사칭·속이기 용도 금지. 영상에는 AI 음성임을 밝혀 주세요.</p>';
+ const q=s=>d.querySelector(s);
+ q('[data-k="voice"]').onchange=e=>{setPref({voice:e.target.value});renderPanel()};
+ q('[data-k="steps"]').onchange=e=>setPref({steps:Number(e.target.value)});
+ const sp=q('[data-k="speed"]');sp.oninput=()=>{sp.previousElementSibling.querySelector('output').textContent=Number(sp.value).toFixed(2)+'배'};sp.onchange=()=>setPref({speed:Number(sp.value)});
+ const readMix=()=>{const m={a:q('[data-k="mixA"]').value,b:q('[data-k="mixB"]').value,ratio:Number(q('[data-k="ratio"]').value),tone:Number(q('[data-k="tone"]').value),name:q('[data-k="mixName"]').value.trim()};setPref({mix:m});return m};
+ const mixVoice=m=>({id:'mix',short:'섞은 목소리',parts:(m.a===m.b?[[m.a,1]]:[[m.a,m.ratio/100],[m.b,(100-m.ratio)/100]]).filter(x=>x[1]>0),pitch:1+m.tone/100});
+ if(q('.u22-mix')){const r=q('[data-k="ratio"]'),t=q('[data-k="tone"]');r.oninput=()=>{q('[data-o="ratio"]').textContent='A '+r.value+'% · B '+(100-r.value)+'%'};t.oninput=()=>{q('[data-o="tone"]').textContent=(t.value>0?'+':'')+t.value+'%'};
+  ['mixA','mixB','mixName'].forEach(k=>q('[data-k="'+k+'"]').onchange=readMix);r.onchange=readMix;t.onchange=readMix}
+ d.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const g=b.dataset.go;
+  if(g==='one'||g==='all')return run(g==='all');
+  if(g==='preview')return preview(resolveVoice(pref().voice));
+  if(g==='mix'){mixOpen=!mixOpen;return renderPanel()}
+  if(g==='mixPreview')return preview(mixVoice(readMix()));
+  if(g==='mixSave'){const m=readMix();const v=mixVoice(m);const cs=customs();if(cs.length>=30)return toast('내 목소리는 30개까지 저장할 수 있습니다.');
+   const name=m.name||(BASE_NAME[m.a]+(m.a===m.b?'':' '+m.ratio+'% + '+BASE_NAME[m.b]+' '+(100-m.ratio)+'%')+(m.tone?' · 톤 '+(m.tone>0?'+':'')+m.tone+'%':''));
+   const id='U'+Date.now().toString(36);cs.push({id,name,parts:v.parts,pitch:v.pitch});setCustoms(cs);setPref({voice:id,mix:{...m,name:''}});mixOpen=false;renderPanel();return toast('‘'+name+'’ 목소리를 저장했습니다. 이 브라우저에서 계속 쓸 수 있습니다.')}
+  if(g==='del'){const cur2=resolveVoice(pref().voice);if(!confirm('‘'+cur2.short+'’ 목소리를 지울까요? 이미 만든 나레이션은 그대로 남습니다.'))return;setCustoms(customs().filter(c=>c.id!==cur2.id));setPref({voice:'F1'});renderPanel()}});
+ return d}
 const panel32=renderPanel;
 renderPanel=function(...a){const r=panel32.apply(this,a);if(panel==='voice'){const ins=$1('#inspector');const anchor=[...ins.querySelectorAll('.card')].find(c=>/TTS 음성 파일 만들기/.test(c.querySelector('strong')?.textContent||''));const c=card();if(anchor)anchor.before(c);else ins.append(c)}return r};
-globalThis.contionVoice={run,synth,voices:VOICES.map(v=>v[0]),modelCached};
+globalThis.contionVoice={run,synth,preview,voices:[...VOICES.map(v=>v[0]),...PRESETS.map(v=>v[0]),...customs().map(v=>v.id)],presets:PRESETS.map(v=>({id:v[0],name:v[1]})),resolveVoice,modelCached};
 })();
 
 </script>
