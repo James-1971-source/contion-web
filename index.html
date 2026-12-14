@@ -6302,11 +6302,22 @@ if(isWeb){
  }
 }
 
-/* ===== PC 설치 버전: 새 버전 확인 ===== */
+/* ===== PC 설치 버전: 자동 업데이트 =====
+ * 로컬 서버(/api/update)가 새 버전을 받아 검증한 뒤 프로그램 파일을 바꿔 둡니다.
+ * 열려 있는 창은 그대로 두고 "다시 열기" 안내만 띄웁니다(다음 실행 때는 자동으로 새 버전). */
+const esc23=s=>String(s||'').replace(/[<>&"]/g,'');
+let loadedBuild=null,autoTimer=null;
+async function pcAutoUpdate(force){if(isWeb||!/^https?:$/.test(location.protocol))return null;
+ try{if(loadedBuild===null){const g=await fetch('/api/update',{cache:'no-store'});if(!g.ok){checkPcUpdate();return null}const s=await g.json();loadedBuild=s.current||'';if(s.status==='off')return s}
+  const r=await fetch('/api/update'+(force?'?force=1':''),{method:'POST',cache:'no-store'});if(!r.ok)return null;const u=await r.json();
+  if(u.current&&loadedBuild&&u.current!==loadedBuild){
+   banner('u23Update','콘티온이 새 버전으로 <b>자동 업데이트</b>됐습니다'+(u.summary?': '+esc23(u.summary).slice(0,80).replace(/[.。]?$/,'.'):'.')+' 다시 열면 적용됩니다(작업은 자동 저장된 채로 남습니다).',[{label:'지금 다시 열기',primary:true,run:async()=>{toast('작업을 저장하고 새 버전으로 다시 엽니다…');await saveFirst();location.reload()}},{label:'나중에 (다음 실행 때 적용)'}])}
+  return u}catch{return null}}
+if(!isWeb&&/^https?:$/.test(location.protocol)){fetch('/api/update',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(s=>{if(s&&loadedBuild===null)loadedBuild=s.current||''}).catch(()=>{});setTimeout(()=>pcAutoUpdate(false),20000);autoTimer=setInterval(()=>pcAutoUpdate(false),6*60*60*1000)}
+/* 예전 방식(자동 업데이트가 없는 서버일 때): 큰 버전이 바뀌면 설치 파일 안내 */
 async function checkPcUpdate(){if(isWeb||!/^https?:$/.test(location.protocol))return;try{const r=await fetch(WEB_HOME+'version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=await r.json();if(!v.version||cmp(v.version,APP_VERSION)<=0)return;const key='contion-skip-'+v.version;if(localStorage.getItem(key))return;
  banner('u23Update','콘티온 새 버전(<b>'+String(v.version).replace(/[<>&]/g,'')+'</b>)이 나왔습니다. '+String(v.summary||'').replace(/[<>&]/g,'').slice(0,80),[{label:'설치 파일 받기',primary:true,run:()=>window.open(v.download||DOWNLOAD_PAGE,'_blank','noopener')},{label:'설치 방법',close:false,run:()=>modal('<h2>새 버전으로 업데이트하기</h2><ol class="hint u23-steps"><li><b>설치 파일 받기</b>를 눌러 ZIP 파일을 내려받습니다.</li><li>압축을 풀고 <b>PC에 설치하기</b>를 두 번 누릅니다. (지금 쓰던 콘티온 창은 닫으세요)</li><li>바탕화면의 콘티온 아이콘을 다시 누르면 새 버전이 열립니다. <b>작업 목록은 그대로 남습니다.</b></li></ol><div class="row"><button type="button" onclick="closeModal()">닫기</button></div>')},{label:'이 버전 건너뛰기',run:()=>{try{localStorage.setItem(key,'1')}catch{}}}])}catch{}}
-setTimeout(checkPcUpdate,4000);
-globalThis.contionApp={version:APP_VERSION,doInstall,checkPcUpdate,installGuide,isStandalone:standalone};
+globalThis.contionApp={version:APP_VERSION,doInstall,checkPcUpdate,pcAutoUpdate,installGuide,isStandalone:standalone};
 })();
 
 </script>
